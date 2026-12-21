@@ -13,9 +13,7 @@ RUN python -m pip install --no-cache-dir -r requirements.txt
 COPY app.py ./
 COPY src/ ./src/
 
-RUN mkdir -p /data && useradd --create-home --uid 10001 appuser \
-    && chown -R appuser:appuser /app /data
-USER appuser
+RUN mkdir -p /data
 
 EXPOSE 8000
 CMD ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8000"]
