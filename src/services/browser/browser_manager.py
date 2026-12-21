@@ -175,60 +175,64 @@ class BrowserManager:
             }
 
     async def get_headers(self) -> Optional[Dict]:
-        """获取请求头
-
-        Returns:
-            Optional[Dict]: 请求头字典，失败返回 None
-        """
+        """刷新元宝页面，并等待真正携带 x-uskey 的请求头。"""
         await self.ensure_browser()
-        captured_headers = {}
+        captured_headers: Dict[str, str] = {}
+        headers_event = asyncio.Event()
 
-        async def handle_route(route, request):
+        def handle_request(request):
             nonlocal captured_headers
-            url = request.url
-            headers = request.headers
+            if settings.header_api_pattern not in request.url:
+                return
 
-            if settings.header_api_pattern in url:
-                if "x-uskey" in headers and not captured_headers.get("x-uskey"):
-                    captured_headers = headers
-                    logger.info(f"[Browser] 捕获到请求头 from {url}")
+            headers = dict(request.headers)
+            if headers.get("x-uskey") and not captured_headers.get("x-uskey"):
+                captured_headers = headers
+                logger.info(
+                    "[Browser] 已捕获认证请求头 from %s",
+                    request.url,
+                )
+                headers_event.set()
 
-            await route.continue_()
-
-        if self._route_handler:
-            try:
-                self.page.remove_route("**/*")
-            except Exception:
-                pass
-
-        await self.page.route("**/*", handle_route)
-        self._route_handler = handle_route
-
+        reload_task = None
+        self.page.on("request", handle_request)
         try:
-            reload_task = asyncio.create_task(self.page.reload(timeout=10000))
+            # 监听器先注册，再刷新页面，避免漏掉页面加载初期的认证请求。
+            reload_task = asyncio.create_task(
+                self.page.reload(wait_until="domcontentloaded", timeout=30000)
+            )
 
-            start_time = asyncio.get_event_loop().time()
+            try:
+                await asyncio.wait_for(
+                    headers_event.wait(),
+                    timeout=max(float(settings.header_timeout), 20.0),
+                )
+            except asyncio.TimeoutError:
+                logger.error(
+                    "[Browser] 等待 x-uskey 请求头超时（%.1f 秒）",
+                    max(float(settings.header_timeout), 20.0),
+                )
 
-            while (asyncio.get_event_loop().time() - start_time) < settings.header_timeout:
-                if captured_headers.get("x-uskey"):
-                    break
-                await asyncio.sleep(0.05)
-
-            if captured_headers.get("x-uskey"):
+            if reload_task and not reload_task.done():
+                # 请求头已捕获即可继续；否则也要收尾，不能留下后台 reload 任务。
                 reload_task.cancel()
+            if reload_task:
                 try:
                     await reload_task
                 except asyncio.CancelledError:
                     pass
+                except Exception as e:
+                    logger.warning("[Browser] 刷新元宝页面时出现异常: %s", e)
 
         except Exception as e:
-            logger.error(f"[Browser] 获取请求头失败: {e}")
+            logger.error("[Browser] 获取请求头失败: %s", e)
         finally:
-            if self._route_handler:
+            self.page.remove_listener("request", handle_request)
+            if reload_task and not reload_task.done():
+                reload_task.cancel()
                 try:
-                    self.page.remove_route("**/*")
-                    self._route_handler = None
-                except Exception:
+                    await reload_task
+                except BaseException:
                     pass
 
         return captured_headers if captured_headers.get("x-uskey") else None
