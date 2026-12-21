@@ -1,18 +1,18 @@
 """聊天相关数据模型模块"""
 
-from typing import List, Optional
+from typing import Any, List, Optional
 
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
 
 from src.const import MODEL_MAPPING
 from src.schemas.common import Media
 
 
 class Message(BaseModel):
-    """消息模型"""
+    """OpenAI-compatible message; content may be text or content-part arrays."""
 
     role: str
-    content: str
+    content: Any = ""
 
 
 class ChatCompletionRequest(BaseModel):
@@ -22,20 +22,23 @@ class ChatCompletionRequest(BaseModel):
     model: str
     chat_id: Optional[str] = None
     should_remove_conversation: bool = False
-    multimedia: List[Media] = []
+    multimedia: List[Media] = Field(default_factory=list)
     stream: bool = False
 
     @field_validator("messages")
+    @classmethod
     def check_messages_not_empty(cls, value):
         if not value:
             raise ValueError("messages cannot be an empty list")
         return value
 
     @field_validator("model")
+    @classmethod
     def validate_model(cls, value):
-        if value not in MODEL_MAPPING:
+        normalized = value.lower()
+        if normalized not in MODEL_MAPPING:
             raise ValueError(f"model must be one of {list(MODEL_MAPPING.keys())}")
-        return value
+        return normalized
 
 
 class YuanBaoChatCompletionRequest(BaseModel):
@@ -45,8 +48,8 @@ class YuanBaoChatCompletionRequest(BaseModel):
     chat_id: str
     prompt: str
     chat_model_id: str
-    multimedia: List[Media] = []
-    support_functions: Optional[List[str]]
+    multimedia: List[Media] = Field(default_factory=list)
+    support_functions: Optional[List[str]] = None
 
 
 class ChoiceDelta(BaseModel):
@@ -65,7 +68,7 @@ class Choice(BaseModel):
 
 
 class ChatCompletionChunk(BaseModel):
-    """聊天完成数据块模型"""
+    """聊天数据块模型"""
 
     id: str = ""
     object: str = "chat.completion.chunk"
