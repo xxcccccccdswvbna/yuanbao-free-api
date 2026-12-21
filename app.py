@@ -21,8 +21,14 @@ async def lifespan(_: FastAPI):
     """应用生命周期事件处理器"""
     logger.info("[Startup] 正在初始化浏览器...")
     try:
-        await browser_manager.login()
-        logger.info("[Startup] 浏览器初始化完成")
+        login_result = await browser_manager.login()
+        if login_result.get("success"):
+            logger.info("[Startup] 浏览器初始化完成，元宝登录状态已确认")
+        else:
+            logger.warning(
+                "[Startup] 浏览器已启动，但元宝尚未确认登录：%s",
+                login_result.get("message", "未知原因"),
+            )
     except Exception as e:
         logger.error(f"[Startup] 浏览器初始化失败: {e}")
 
