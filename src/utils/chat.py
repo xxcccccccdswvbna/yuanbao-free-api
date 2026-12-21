@@ -2,7 +2,7 @@
 
 import json
 import time
-from typing import AsyncGenerator, Dict, List, Optional
+from typing import Any, AsyncGenerator, Dict, List, Optional
 
 import httpx
 
@@ -11,48 +11,59 @@ from src.schemas.chat import ChatCompletionChunk, Choice, ChoiceDelta, Message
 
 
 def get_model_info(model_name: str) -> Optional[Dict]:
-    """获取模型信息
-
-    Args:
-        model_name: 模型名称
-
-    Returns:
-        Optional[Dict]: 模型映射信息，不存在返回 None
-    """
+    """获取模型映射信息。"""
     return MODEL_MAPPING.get(model_name.lower(), None)
 
 
-def parse_messages(messages: List[Message]) -> str:
-    """解析消息列表为提示词
+def _message_text(content: Any) -> str:
+    """Normalize OpenAI string or content-part array into plain text.
 
-    Args:
-        messages: 消息列表
-
-    Returns:
-        str: 解析后的提示词
+    Image/audio parts are intentionally not converted into fabricated text. Image
+    payloads must use this project's explicit multimedia field.
     """
-    only_user_message = True
-    for m in messages:
-        if m.role != "user":
-            only_user_message = False
-            break
-    if only_user_message:
-        prompt = "\n".join([f"{m.role}: {m.content}" for m in messages])
-    else:
-        prompt = "\n".join([f"{m.content}" for m in messages])
-    return prompt
+    if content is None:
+        return ""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts = []
+        for part in content:
+            if isinstance(part, str):
+                parts.append(part)
+            elif isinstance(part, dict):
+                part_type = part.get("type")
+                if part_type in ("text", "input_text"):
+                    text = part.get("text")
+                    if isinstance(text, str):
+                        parts.append(text)
+        return "\n".join(part for part in parts if part)
+    if isinstance(content, (int, float, bool)):
+        return str(content)
+    raise ValueError("message content must be a string or an array of text parts")
+
+
+def parse_messages(messages: List[Message]) -> str:
+    """Convert the complete OpenAI message history into a role-labelled prompt.
+
+    YuanBao accepts a prompt rather than OpenAI's structured messages, so roles
+    are preserved explicitly in the prompt instead of being silently discarded.
+    """
+    lines = []
+    for message in messages:
+        role = (message.role or "user").strip().lower()
+        if role not in {"system", "developer", "user", "assistant", "tool"}:
+            role = "user"
+        content = _message_text(message.content).strip()
+        if not content:
+            continue
+        lines.append(f"[{role}]\n{content}")
+    if not lines:
+        raise ValueError("messages contain no usable text")
+    return "\n\n".join(lines)
 
 
 async def process_response_stream(response: httpx.Response, model_id: str) -> AsyncGenerator[str, None]:
-    """处理响应流，转换为 OpenAI 格式
-
-    Args:
-        response: HTTP 响应对象
-        model_id: 模型 ID
-
-    Yields:
-        str: SSE 格式的数据块
-    """
+    """将腾讯元宝响应流转换为 OpenAI SSE 格式。"""
 
     def _create_chunk(content: str, finish_reason: Optional[str] = None) -> str:
         choice_delta = ChoiceDelta(content=content)
@@ -66,14 +77,12 @@ async def process_response_stream(response: httpx.Response, model_id: str) -> As
         if not line or not line.startswith(start_word):
             continue
         data: str = line[len(start_word) :]
-
         if data == "[DONE]":
             yield _create_chunk("", finish_reason)
             yield "[DONE]"
             break
-        elif not data.startswith("{"):
+        if not data.startswith("{"):
             continue
-
         chunk_data: Dict = json.loads(data)
         if chunk_data.get("stopReason"):
             finish_reason = chunk_data["stopReason"]
