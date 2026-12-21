@@ -13,7 +13,15 @@ python3 -m venv .venv
 . .venv/bin/activate
 python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
-python -m playwright install --with-deps chromium
+if [[ "$(id -u)" -eq 0 ]]; then
+  python -m playwright install-deps chromium
+elif command -v sudo >/dev/null 2>&1; then
+  sudo .venv/bin/python -m playwright install-deps chromium
+else
+  echo "安装 Chromium 系统依赖需要 root 或 sudo，请先安装系统依赖后重试。"
+  exit 1
+fi
+python -m playwright install chromium
 if [[ ! -f .env ]]; then
   cp .env.example .env
   echo "已生成 .env，请编辑 API_KEYS 后运行 ./start.sh"
