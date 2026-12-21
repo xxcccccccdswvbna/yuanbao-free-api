@@ -61,47 +61,115 @@ class BrowserManager:
             logger.error(f"[Browser] 页面加载失败: {e}")
             raise
 
-    async def login(self) -> Dict:
-        """执行登录流程，返回二维码信息
+    async def _dismiss_blocking_dialog(self) -> None:
+        """关闭遮挡登录入口的公告/提示弹窗；不盲目点击弹窗内容。"""
+        dialog = self.page.locator(".t-dialog__position:visible").first
+        try:
+            if await dialog.count() == 0:
+                return
 
-        Returns:
-            Dict: 登录结果字典
-        """
+            close_candidates = [
+                dialog.locator(".t-dialog__close"),
+                dialog.locator('[aria-label="关闭"]'),
+                dialog.locator('[aria-label="Close"]'),
+                dialog.get_by_role("button", name="关闭"),
+                dialog.get_by_role("button", name="我知道了"),
+                dialog.get_by_role("button", name="稍后再说"),
+            ]
+            for candidate in close_candidates:
+                try:
+                    if await candidate.count() and await candidate.first.is_visible():
+                        await candidate.first.click(timeout=3000)
+                        await dialog.wait_for(state="hidden", timeout=5000)
+                        logger.info("[Browser] 已关闭遮挡登录入口的提示弹窗")
+                        return
+                except Exception:
+                    continue
+
+            dialog_text = (await dialog.inner_text(timeout=2000)).strip().replace("\\n", " ")
+            logger.warning(
+                "[Browser] 页面存在未自动关闭的弹窗，登录入口可能被遮挡；弹窗内容：%s",
+                dialog_text[:240] or "(无文本)",
+            )
+        except Exception as e:
+            logger.debug("[Browser] 检查提示弹窗时出现异常: %s", e)
+
+    async def _find_login_trigger(self):
+        """定位真正的登录入口，避免把页面 logo 当成登录按钮。"""
+        candidates = [
+            self.page.get_by_role("button", name="登录", exact=True),
+            self.page.get_by_text("登录", exact=True),
+            self.page.get_by_role("button", name="微信登录"),
+            self.page.locator('[class*="login"] button'),
+            self.page.locator('[class*="login"][role="button"]'),
+        ]
+        for candidate in candidates:
+            try:
+                if await candidate.count():
+                    visible = candidate.filter(visible=True) if False else candidate
+                    for index in range(min(await visible.count(), 5)):
+                        item = visible.nth(index)
+                        if await item.is_visible() and await item.is_enabled():
+                            return item
+            except Exception:
+                continue
+        return None
+
+    async def login(self) -> Dict:
+        """执行登录流程，返回二维码信息。"""
         await self.ensure_browser()
 
         try:
-            login_button = self.page.get_by_role("img").first
-            await login_button.wait_for(state="visible")
-            await login_button.click()
+            await self._dismiss_blocking_dialog()
 
+            # 有些页面会直接展示二维码；先检查，避免重复点击登录入口。
             iframe_frame = self.page.frame_locator("iframe")
-            qrcode_locator = iframe_frame.get_by_role("img")
-            await qrcode_locator.wait_for(state="visible", timeout=10000)
+            qrcode_locator = iframe_frame.get_by_role("img").first
+            qr_ready = False
+            try:
+                await qrcode_locator.wait_for(state="visible", timeout=1500)
+                qr_ready = True
+            except Exception:
+                pass
+
+            if not qr_ready:
+                login_button = await self._find_login_trigger()
+                if login_button is None:
+                    logger.error(
+                        "[Browser] 未找到明确的“登录”入口。为避免误点页面 logo，已停止自动点击。"
+                    )
+                    return {
+                        "success": False,
+                        "message": "未找到登录入口；请检查元宝页面是否有公告弹窗或页面结构已变化",
+                    }
+
+                await login_button.click(timeout=10000)
+                await qrcode_locator.wait_for(state="visible", timeout=15000)
 
             await qrcode_locator.screenshot(path=settings.qrcode_path)
-            logger.info(f"[Browser] 二维码已保存至 {settings.qrcode_path}")
-
+            logger.info("[Browser] 二维码已保存至 %s", settings.qrcode_path)
             print_qr_to_terminal(settings.qrcode_path)
 
             logger.info("[Browser] 等待扫码完成...")
             try:
-                await login_button.wait_for(state="detached", timeout=settings.login_timeout)
-                logger.info("[Browser] 扫码成功，按钮已消失")
+                await qrcode_locator.wait_for(state="detached", timeout=settings.login_timeout)
+                logger.info("[Browser] 二维码已消失，正在确认登录状态...")
+                await self.page.wait_for_timeout(1500)
                 self._is_logged_in = True
                 return {
                     "success": True,
                     "message": "登录成功",
                     "qrcode_path": settings.qrcode_path,
                 }
-            except TimeoutError:
-                logger.warning("[Browser] 扫码超时或未检测到登录成功")
+            except Exception:
+                logger.warning("[Browser] 等待扫码完成超时或二维码仍未消失")
                 return {
                     "success": False,
-                    "message": "扫码超时",
+                    "message": "扫码超时或未检测到登录成功",
                     "qrcode_path": settings.qrcode_path,
                 }
         except Exception as e:
-            logger.error(f"[Browser] 登录失败: {e}")
+            logger.error("[Browser] 登录失败: %s", e)
             return {
                 "success": False,
                 "message": f"登录失败: {str(e)}",
