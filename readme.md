@@ -16,6 +16,65 @@
 
 适用于已安装 Docker Engine 和 Docker Compose 插件的 Linux 服务器/NAS。支持 `linux/amd64` 和 `linux/arm64`。
 
+### 不使用 Compose：直接运行 Docker 命令（更简单）
+
+如果服务器只有 Docker Engine、没有 Docker Compose 插件，直接复制下面整段命令即可。它会自动生成并保存 API Key、创建持久化数据卷、拉取镜像并启动容器：
+
+```bash
+mkdir -p ~/yuanbao-free-api
+cd ~/yuanbao-free-api
+
+# 首次运行时生成 API Key；后续重建容器会沿用同一个 Key
+if [ ! -f .env ]; then
+  echo "API_KEYS=sk-$(openssl rand -hex 24)" > .env
+fi
+. ./.env
+
+docker pull ghcr.io/xxcccccccdswvbna/yuanbao-free-api:latest
+docker volume create yuanbao-data >/dev/null
+docker rm -f yuanbao-free-api 2>/dev/null || true
+docker run -d \
+  --name yuanbao-free-api \
+  --restart unless-stopped \
+  -p 8000:8000 \
+  -e API_KEYS="$API_KEYS" \
+  -e QRCODE_PATH=/data/qrcode.png \
+  -v yuanbao-data:/data \
+  ghcr.io/xxcccccccdswvbna/yuanbao-free-api:latest
+
+echo "你的 API Key：$API_KEYS"
+docker logs -f yuanbao-free-api
+```
+
+首次启动后，查看日志中的二维码并使用微信扫码登录。按 `Ctrl+C` 只会退出日志查看，不会停止后台容器。API Key 保存在 `~/yuanbao-free-api/.env`，二维码数据保存在 Docker 卷 `yuanbao-data` 中。
+
+常用管理命令：
+
+```bash
+# 查看日志
+docker logs -f yuanbao-free-api
+
+# 查看运行状态
+docker ps --filter name=yuanbao-free-api
+
+# 重启
+docker restart yuanbao-free-api
+
+# 停止
+docker stop yuanbao-free-api
+
+# 更新镜像并重建容器（保留 API Key 和二维码数据）
+cd ~/yuanbao-free-api
+. ./.env
+docker pull ghcr.io/xxcccccccdswvbna/yuanbao-free-api:latest
+docker rm -f yuanbao-free-api
+docker run -d --name yuanbao-free-api --restart unless-stopped -p 8000:8000 -e API_KEYS="$API_KEYS" -e QRCODE_PATH=/data/qrcode.png -v yuanbao-data:/data ghcr.io/xxcccccccdswvbna/yuanbao-free-api:latest
+```
+
+上面的命令不依赖 Compose。若镜像拉取提示 `denied`，请按下方“如果拉取镜像提示 denied”说明登录 GHCR。
+
+---
+
 ### 1. 创建部署目录并下载本仓库的配置
 
 直接复制执行：
