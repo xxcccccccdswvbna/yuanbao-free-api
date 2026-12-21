@@ -23,6 +23,7 @@ class ChatCompletionRequest(BaseModel):
     chat_id: Optional[str] = None
     should_remove_conversation: bool = False
     multimedia: List[Media] = []
+    stream: bool = False
 
     @field_validator("messages")
     def check_messages_not_empty(cls, value):
