@@ -26,7 +26,7 @@ jobs:
         run: |
           mkdir -p dist/yuanbao-free-api
           rsync -a --delete \
-            --exclude='.git' --exclude='.github' --exclude='.env' \
+            --exclude='.git' --exclude='.github' --exclude='.env' --exclude='dist' \
             --exclude='.venv' --exclude='venv' --exclude='__pycache__' \
             --exclude='*.pyc' --exclude='*.log' --exclude='qrcode.png' \
             --exclude='playwright/.cache' --exclude='browser_data' \
