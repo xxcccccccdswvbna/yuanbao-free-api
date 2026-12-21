@@ -106,9 +106,8 @@ class BrowserManager:
         for candidate in candidates:
             try:
                 if await candidate.count():
-                    visible = candidate.filter(visible=True) if False else candidate
-                    for index in range(min(await visible.count(), 5)):
-                        item = visible.nth(index)
+                    for index in range(min(await candidate.count(), 5)):
+                        item = candidate.nth(index)
                         if await item.is_visible() and await item.is_enabled():
                             return item
             except Exception:
