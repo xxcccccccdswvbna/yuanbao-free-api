@@ -35,8 +35,8 @@ jobs:
           cp deploy/start.sh dist/yuanbao-free-api/start.sh
           chmod +x dist/yuanbao-free-api/install.sh dist/yuanbao-free-api/start.sh
           tar -C dist -czf dist/yuanbao-free-api-linux.tar.gz yuanbao-free-api
-          cd dist && zip -qr yuanbao-free-api-linux.zip yuanbao-free-api
           cd dist
+          zip -qr yuanbao-free-api-linux.zip yuanbao-free-api
           sha256sum yuanbao-free-api-linux.tar.gz yuanbao-free-api-linux.zip > SHA256SUMS
       - name: Upload build packages
         uses: actions/upload-artifact@v4
