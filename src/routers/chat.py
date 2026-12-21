@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse
 from sse_starlette.sse import EventSourceResponse
 
-from src.config import settings
+from src.config import settings\nfrom src.const import MODEL_MAPPING
 from src.dependencies.auth import get_authorized_headers
 from src.schemas.chat import ChatCompletionRequest, YuanBaoChatCompletionRequest
 from src.services.chat.completion import create_completion_stream
@@ -47,6 +47,23 @@ def _extract_text(chunk_json: str) -> str:
         logger.debug("Unable to parse completion chunk", exc_info=True)
         return ""
 
+
+
+@router.get("/v1/models")
+async def list_models(headers: dict = Depends(get_authorized_headers)):
+    """Return the model IDs configured by this proxy in OpenAI list format."""
+    return {
+        "object": "list",
+        "data": [
+            {
+                "id": model_id,
+                "object": "model",
+                "created": 0,
+                "owned_by": "yuanbao-free-api",
+            }
+            for model_id in MODEL_MAPPING
+        ],
+    }
 
 @router.post("/v1/chat/completions")
 async def chat_completions(
