@@ -137,3 +137,40 @@ MIT License © 2025
 - [Tencent YuanBao](https://yuanbao.tencent.com/) - 提供强大的 AI 能力
 - [FastAPI](https://fastapi.tiangolo.com/) - 现代化的 Python Web 框架
 - [Playwright](https://playwright.dev/) - 强大的浏览器自动化工具
+
+## 📦 本仓库自动构建版本
+
+推送到 main 后，GitHub Actions 会自动构建：
+
+- Docker 镜像：ghcr.io/xxcccccccdswvbna/yuanbao-free-api:latest，支持 linux/amd64 和 linux/arm64
+- Linux 非 Docker 安装包：tar.gz 和 zip，包含源码、依赖安装脚本和启动脚本
+
+### Docker Compose 部署
+
+```bash
+mkdir yuanbao-free-api && cd yuanbao-free-api
+curl -fsSLO https://raw.githubusercontent.com/xxcccccccdswvbna/yuanbao-free-api/main/docker-compose.yml
+cat > .env <<'EOF'
+API_KEYS=sk-请替换为你自己的密钥
+EOF
+docker compose up -d
+docker compose logs -f
+```
+
+首次启动时，查看容器日志中的二维码并使用微信扫码登录。二维码图片保存在 Docker 持久化卷中（/data/qrcode.png）。
+
+### Linux 非 Docker 安装
+
+下载 GitHub Actions 构建产物中的 yuanbao-free-api-linux.tar.gz，解压后执行：
+
+```bash
+cd yuanbao-free-api
+chmod +x install.sh start.sh
+./install.sh
+# 编辑 .env，设置 API_KEYS
+./start.sh
+```
+
+首次运行需要在终端查看二维码并扫码。安装包不是脱离系统依赖的单文件可执行程序；安装脚本会创建 Python 虚拟环境、安装项目依赖和 Chromium 运行依赖。
+
+构建状态和下载文件：https://github.com/xxcccccccdswvbna/yuanbao-free-api/actions
