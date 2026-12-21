@@ -1,0 +1,15 @@
+services:
+  yuanbao-free-api:
+    image: ghcr.io/xxcccccccdswvbna/yuanbao-free-api:latest
+    container_name: yuanbao-free-api
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      API_KEYS: ${API_KEYS:-sk-change-me}
+      QRCODE_PATH: /data/qrcode.png
+    volumes:
+      - yuanbao-data:/data
+
+volumes:
+  yuanbao-data:
