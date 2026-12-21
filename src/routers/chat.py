@@ -1,8 +1,12 @@
 """聊天接口模块"""
 
+import json
 import logging
+import time
+import uuid
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import JSONResponse
 from sse_starlette.sse import EventSourceResponse
 
 from src.config import settings
@@ -16,20 +20,40 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
+def _extract_text(chunk_json: str) -> str:
+    """Extract user-visible text from a converted YuanBao stream chunk."""
+    try:
+        chunk = json.loads(chunk_json)
+        payload = chunk.get("choices", [{}])[0].get("delta", {}).get("content", "")
+        if not payload:
+            return ""
+        try:
+            event = json.loads(payload)
+        except (TypeError, json.JSONDecodeError):
+            return payload
+
+        # YuanBao wraps generated text in deepSearchAgent.contents[].text.
+        if event.get("type") == "deepSearchAgent":
+            contents = event.get("contents") or []
+            return "".join(
+                item.get("text", "")
+                for item in contents
+                if isinstance(item, dict) and item.get("type") == "text"
+            )
+        # Protocol/control events (agentCapabilities, initial type markers, etc.)
+        # are not assistant message text.
+        return ""
+    except (ValueError, TypeError, IndexError, AttributeError):
+        logger.debug("Unable to parse completion chunk", exc_info=True)
+        return ""
+
+
 @router.post("/v1/chat/completions")
 async def chat_completions(
     request: ChatCompletionRequest,
     headers: dict = Depends(get_authorized_headers),
 ):
-    """聊天完成接口
-
-    Args:
-        request: 聊天请求参数
-        headers: 认证请求头
-
-    Returns:
-        EventSourceResponse: SSE 流式响应
-    """
+    """OpenAI-compatible chat completion endpoint."""
     try:
         if not request.chat_id:
             request.chat_id = await create_conversation(settings.agent_id, headers)
@@ -49,9 +73,39 @@ async def chat_completions(
             support_functions=model_info.get("support_functions"),
         )
 
-        generator = create_completion_stream(chat_request, headers, request.should_remove_conversation)
-        logger.info(f"Streaming chat completion for chat_id: {request.chat_id}")
-        return EventSourceResponse(generator, media_type="text/event-stream")
+        generator = create_completion_stream(
+            chat_request, headers, request.should_remove_conversation
+        )
+
+        if request.stream:
+            logger.info("Streaming chat completion for chat_id: %s", request.chat_id)
+            return EventSourceResponse(generator, media_type="text/event-stream")
+
+        logger.info("Collecting non-streaming chat completion for chat_id: %s", request.chat_id)
+        text_parts = []
+        async for chunk in generator:
+            if chunk == "[DONE]":
+                continue
+            text_parts.append(_extract_text(chunk))
+
+        content = "".join(text_parts)
+        return JSONResponse(
+            {
+                "id": f"chatcmpl-{uuid.uuid4().hex}",
+                "object": "chat.completion",
+                "created": int(time.time()),
+                "model": request.model,
+                "choices": [
+                    {
+                        "index": 0,
+                        "message": {"role": "assistant", "content": content},
+                        "finish_reason": "stop",
+                    }
+                ],
+            }
+        )
+    except HTTPException:
+        raise
     except Exception as e:
-        logger.error(f"Error in chat_completions: {e}")
+        logger.error(f"Error in chat_completions: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=str(e))
