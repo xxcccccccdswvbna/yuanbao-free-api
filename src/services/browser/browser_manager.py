@@ -180,17 +180,27 @@ class BrowserManager:
         captured_headers: Dict[str, str] = {}
         headers_event = asyncio.Event()
 
-        def handle_request(request):
+        async def handle_request(request):
             nonlocal captured_headers
             if settings.header_api_pattern not in request.url:
                 return
 
-            headers = dict(request.headers)
+            # request.headers 会省略 Cookie 等安全相关请求头；必须使用 all_headers()
+            # 才能把浏览器会话凭证一并传给后续的元宝业务 API。
+            headers = await request.all_headers()
             if headers.get("x-uskey") and not captured_headers.get("x-uskey"):
-                captured_headers = headers
+                captured_headers = dict(headers)
+                cookie_names = {
+                    item.split("=", 1)[0].strip()
+                    for item in headers.get("cookie", "").split(";")
+                    if "=" in item
+                }
                 logger.info(
-                    "[Browser] 已捕获认证请求头 from %s",
+                    "[Browser] 已捕获认证请求头 from %s (cookie=%s, hy_user=%s, hy_token=%s)",
                     request.url,
+                    bool(headers.get("cookie")),
+                    "hy_user" in cookie_names,
+                    "hy_token" in cookie_names,
                 )
                 headers_event.set()
 
