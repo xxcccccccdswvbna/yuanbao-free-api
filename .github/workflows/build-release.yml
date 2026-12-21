@@ -104,3 +104,35 @@ jobs:
             dist/yuanbao-free-api-linux.tar.gz
             dist/yuanbao-free-api-linux.zip
             dist/SHA256SUMS
+
+  report:
+    name: Report build result
+    if: always()
+    needs: [package, docker, release]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Write build result summary
+        env:
+          PACKAGE_RESULT: ${{ needs.package.result }}
+          DOCKER_RESULT: ${{ needs.docker.result }}
+          RELEASE_RESULT: ${{ needs.release.result }}
+        run: |
+          {
+            echo "# 构建结果"
+            echo ""
+            echo "- 仓库：\`$GITHUB_REPOSITORY\`"
+            echo "- 分支/标签：\`$GITHUB_REF_NAME\`"
+            echo "- 提交：\`$GITHUB_SHA\`"
+            echo "- Linux 安装包：**$PACKAGE_RESULT**"
+            echo "- Docker 多架构镜像：**$DOCKER_RESULT**"
+            echo "- GitHub Release：**$RELEASE_RESULT**（非 v* 标签时 skipped 属正常）"
+            echo ""
+            echo "运行详情：$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            echo ""
+            if [ "$PACKAGE_RESULT" = success ] && { [ "$DOCKER_RESULT" = success ] || [ "$DOCKER_RESULT" = skipped ]; }; then
+              echo "## 总结：核心构建成功"
+              echo "镜像：\`ghcr.io/$GITHUB_REPOSITORY:latest\`（仅默认分支推送时更新）"
+            else
+              echo "## 总结：构建未完全成功，请检查上面的失败任务"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
